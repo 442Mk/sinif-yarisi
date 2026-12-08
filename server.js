@@ -11,6 +11,7 @@ const io = new Server(server, { maxHttpBufferSize: 30 * 1024 * 1024 });
 
 const games = new Map(); // pin -> game
 const GAME_TTL_MS = 6 * 60 * 60 * 1000;
+const HOST_PASSWORD = process.env.HOST_PASSWORD || '';
 const IMAGE_RE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
 
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
@@ -86,6 +87,13 @@ function isCorrect(q, answer) {
     if (n !== null && givenNum !== null) return Math.abs(n - givenNum) <= q.tolerance + 1e-9;
     return normalize(a) === given;
   });
+}
+
+function passwordOk(given) {
+  if (!HOST_PASSWORD) return true;
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(HOST_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 function newPin() {
@@ -258,7 +266,25 @@ io.on('connection', (socket) => {
     return g && socket.data.role === 'host' && g.hostSocketId === socket.id ? g : null;
   };
 
+  // Şifre denemesi: yanlış denemeler yavaşlatılır, 10 denemeden sonra bağlantı kesilir.
+  let failures = 0;
+  const checkPassword = (given, done) => {
+    if (passwordOk(given)) return done(true);
+    failures++;
+    setTimeout(() => {
+      done(false);
+      if (failures >= 10) socket.disconnect(true);
+    }, 700);
+  };
+
+  socket.on('host:check', (data, cb) => {
+    checkPassword(data && data.password, (ok) => reply(cb, { ok, required: !!HOST_PASSWORD }));
+  });
+
   socket.on('host:create', (data, cb) => {
+    if (!passwordOk(data && data.password)) {
+      return checkPassword(null, () => reply(cb, { ok: false, auth: true, error: 'Şifre yanlış.' }));
+    }
     const quiz = sanitizeQuiz(data && data.quiz);
     if (!quiz) return reply(cb, { ok: false, error: 'Yarışma geçersiz: her sorunun metni ve doğru cevabı olmalı.' });
     if (games.size >= 500) return reply(cb, { ok: false, error: 'Sunucu dolu, daha sonra deneyin.' });
@@ -375,4 +401,4 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Sınıf Yarışı çalışıyor: http://localhost:${PORT}  (öğretmen: /host)`));
+server.listen(PORT, () => console.log(`Sınıf Yarışı çalışıyor: http://localhost:${PORT}  (öğretmen: /host${HOST_PASSWORD ? ', şifre korumalı' : ''})`));

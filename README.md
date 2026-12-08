@@ -31,6 +31,12 @@ Ardından `http://localhost:3000/host` adresini açın.
 3. Build Command: `npm install` — Start Command: `npm start` — Instance Type: Free.
 4. Verilen adresin (ör. `https://sinif-yarisi.onrender.com`) sonuna `/host` ekleyerek öğretmen sayfasını açın.
 
+### Öğretmen sayfasına şifre koyma
+
+Render'da servisin **Environment** bölümüne `HOST_PASSWORD` adlı bir değişken
+ekleyip değer olarak şifrenizi yazın. Şifreyi bilmeyen oyun başlatamaz.
+Değişken tanımlı değilse öğretmen sayfası şifresiz açılır.
+
 Not: Ücretsiz planda sunucu bir süre kullanılmayınca uykuya geçer; ilk açılış
 yaklaşık bir dakika sürebilir. Dersten birkaç dakika önce `/host` sayfasını açın.
 Devam eden oyunlar sunucu belleğinde tutulur; sunucu yeniden başlarsa o oyun

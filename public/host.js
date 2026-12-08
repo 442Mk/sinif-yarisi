@@ -37,17 +37,50 @@ function leaveGame() {
   viewKey = null;
   sessionStorage.removeItem(SKEY);
   stopTimer();
-  showLibrary();
+  enter();
+}
+
+// ---------- öğretmen şifresi ----------
+const PKEY = 'sinifYarisiSifre';
+let password = localStorage.getItem(PKEY) || '';
+let entered = false;
+
+function enter() {
+  socket.emit('host:check', { password }, (res) => {
+    entered = true;
+    if (res.ok) showLibrary();
+    else showLogin(password ? 'Kayıtlı şifre geçersiz, yeniden girin.' : '');
+  });
+}
+
+function showLogin(message) {
+  const err = h('div', { class: 'error' }, message || '');
+  const input = h('input', { type: 'password', placeholder: 'Öğretmen şifresi', autocomplete: 'current-password' });
+  const btn = h('button', { class: 'primary', type: 'submit' }, 'Giriş');
+  mount(h('div', { class: 'center' }, h('h1', {}, 'Sınıf Yarışı – Öğretmen'),
+    h('form', { class: 'join', onsubmit: (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      socket.emit('host:check', { password: input.value }, (res) => {
+        btn.disabled = false;
+        if (!res.ok) { err.textContent = 'Şifre yanlış.'; input.select(); return; }
+        password = input.value;
+        localStorage.setItem(PKEY, password);
+        showLibrary();
+      });
+    } }, input, btn, err)));
+  input.focus();
 }
 
 socket.on('connect', () => {
-  if (!session) return;
-  socket.emit('host:resume', session, (res) => { if (!res.ok) leaveGame(); });
+  if (session) return socket.emit('host:resume', session, (res) => { if (!res.ok) leaveGame(); });
+  if (!entered) enter();
 });
 socket.on('state', (s) => { inGame = true; renderGame(s); });
 
 function startGame(quiz) {
-  socket.emit('host:create', { quiz }, (res) => {
+  socket.emit('host:create', { quiz, password }, (res) => {
+    if (res.auth) return showLogin('Şifre geçersiz, yeniden girin.');
     if (!res.ok) return alert(res.error);
     session = { pin: res.pin, hostToken: res.hostToken };
     sessionStorage.setItem(SKEY, JSON.stringify(session));
@@ -430,6 +463,6 @@ function renderGame(s) {
 }
 
 const ready = store.open();
-ready.then(() => { if (!session) showLibrary(); }, () => {
+ready.catch(() => {
   mount(h('div', { class: 'center' }, 'Tarayıcı depolaması açılamadı. Gizli sekme kullanıyorsanız normal sekmede deneyin.'));
 });

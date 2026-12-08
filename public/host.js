@@ -35,6 +35,9 @@ function leaveGame() {
   session = null;
   inGame = false;
   viewKey = null;
+  lastState = null;
+  clearTimeout(autoTimer);
+  clearInterval(autoTick);
   sessionStorage.removeItem(SKEY);
   stopTimer();
   enter();
@@ -365,8 +368,42 @@ function showEditor(draft) {
 }
 
 // ---------- oyun ekranları ----------
+// ---------- oyun ayarları: otomatik geçiş ve soru süresi ----------
+const AKEY = 'sinifYarisiOtomatik';
+let auto = { on: false, delay: 5 };
+try { auto = { ...auto, ...JSON.parse(localStorage.getItem(AKEY) || '{}') }; } catch {}
+let autoTimer = null;
+let autoTick = null;
+let lastState = null;
+
+// Cevap ve sıralama ekranlarında, otomatik geçiş açıksa süre dolunca kendiliğinden ilerler.
+function scheduleAuto() {
+  clearTimeout(autoTimer);
+  clearInterval(autoTick);
+  const s = lastState;
+  const label = refs.autoLabel;
+  if (label) label.textContent = '';
+  if (!auto.on || !s || (s.phase !== 'reveal' && s.phase !== 'leaderboard')) return;
+  const until = Date.now() + auto.delay * 1000;
+  const show = () => { if (refs.autoLabel) refs.autoLabel.textContent = `Otomatik geçiş: ${Math.max(0, Math.ceil((until - Date.now()) / 1000))} sn`; };
+  show();
+  autoTick = setInterval(show, 250);
+  autoTimer = setTimeout(() => { clearInterval(autoTick); next(); }, auto.delay * 1000);
+}
+
 function gameBar(s) {
-  return topbar(h('span', { class: 'muted' }, s.phase === 'lobby' ? '' : `Kod: ${s.pin} · ${s.playerCount} öğrenci`),
+  const saveAuto = () => { localStorage.setItem(AKEY, JSON.stringify(auto)); scheduleAuto(); };
+  const opt = (v, t) => h('option', { value: String(v) }, t);
+  return topbar(
+    h('label', { class: 'ctl', title: 'Cevap ve sıralama ekranları kendiliğinden geçer' },
+      h('input', { type: 'checkbox', checked: auto.on, onchange: (e) => { auto.on = e.target.checked; saveAuto(); } }), 'Otomatik geçiş'),
+    h('label', { class: 'ctl', title: 'Otomatik geçişte her ekranın bekleme süresi' }, 'Bekleme',
+      h('select', { value: String(auto.delay), onchange: (e) => { auto.delay = Number(e.target.value); saveAuto(); } },
+        [3, 5, 8, 10, 15, 20, 30].map((v) => opt(v, v + ' sn')))),
+    h('label', { class: 'ctl', title: 'Bir sonraki sorudan itibaren geçerli olur' }, 'Soru süresi',
+      h('select', { value: String(s.timeOverride || 0), onchange: (e) => socket.emit('host:settings', { timeOverride: Number(e.target.value) }) },
+        opt(0, 'Sorudaki'), [10, 15, 20, 30, 45, 60, 90].map((v) => opt(v, v + ' sn')))),
+    h('span', { class: 'muted' }, s.phase === 'lobby' ? '' : `Kod: ${s.pin} · ${s.playerCount} öğrenci`),
     h('button', { class: 'danger small', onclick: endGame }, 'Oyunu bitir'));
 }
 
@@ -374,6 +411,12 @@ function renderGame(s) {
   const key = s.phase + ':' + (s.index ?? '');
   const fresh = key !== viewKey;
   viewKey = key;
+  lastState = s;
+  renderGameView(s, fresh);
+  if (fresh) scheduleAuto();
+}
+
+function renderGameView(s, fresh) {
   if (s.phase !== 'question') stopTimer();
 
   if (s.phase === 'lobby') {
@@ -405,7 +448,7 @@ function renderGame(s) {
       refs.count.textContent = `${s.answerCount} / ${s.playerCount} cevap`;
       return;
     }
-    refs = { count: h('span', { class: 'info' }, `${s.answerCount} / ${s.playerCount} cevap`), clock: h('div', { class: 'clock' }) };
+    refs = { count: h('span', { class: 'info' }, `${s.answerCount} / ${s.playerCount} cevap`), clock: h('div', { class: 'clock' }), autoLabel: h('span', { class: 'muted' }) };
     let answers;
     if (s.type === 'short') {
       answers = reveal
@@ -427,20 +470,21 @@ function renderGame(s) {
         h('b', {}, (s.type === 'short' ? '' : LETTERS[s.correct] + ') ') + s.correctText)) : null,
       s.imageUrl ? h('div', { class: 'qimg' }, h('img', { src: s.imageUrl, alt: '' })) : h('span', { class: 'spacer' }),
       answers,
-      h('div', { class: 'footer' }, refs.count, h('span', { class: 'spacer' }),
+      h('div', { class: 'footer' }, refs.count, h('span', { class: 'spacer' }), refs.autoLabel,
         h('button', { class: reveal ? 'primary' : '', onclick: next }, reveal ? (s.isLast ? 'Sonuçları göster' : 'Sıralama') : 'Süreyi bitir'))));
     if (!reveal) runTimer(s.remainingMs, s.timeLimit, (sec) => { refs.clock.textContent = sec; });
     return;
   }
 
   if (s.phase === 'leaderboard') {
+    refs = { autoLabel: h('span', { class: 'muted' }) };
     return mount(gameBar(s), h('div', { class: 'stage' },
       h('h1', { style: 'text-align:center' }, 'Sıralama'),
       h('div', { class: 'board' }, s.top.map((p, i) => h('div', { class: 'line' },
         h('span', { class: 'rank' }, i + 1), p.name,
         h('span', { class: 'score' }, p.score, p.gained ? h('span', { class: 'gain' }, ` +${p.gained}`) : null)))),
       h('span', { class: 'spacer' }),
-      h('div', { class: 'footer' }, h('span', { class: 'info muted' }, `${s.index + 1} / ${s.total} soru tamamlandı`), h('span', { class: 'spacer' }),
+      h('div', { class: 'footer' }, h('span', { class: 'info muted' }, `${s.index + 1} / ${s.total} soru tamamlandı`), h('span', { class: 'spacer' }), refs.autoLabel,
         h('button', { class: 'primary', onclick: next }, 'Sonraki soru'))));
   }
 

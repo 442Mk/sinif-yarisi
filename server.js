@@ -118,7 +118,7 @@ function publicQuestion(game) {
     type: q.type,
     options: q.options || null,
     imageUrl: q.image ? `/img/${game.pin}/${game.qIndex}` : null,
-    timeLimit: q.time,
+    timeLimit: game.qTime,
     remainingMs: Math.max(0, game.qEndsAt - Date.now()),
   };
 }
@@ -128,7 +128,7 @@ function correctText(q) {
 }
 
 function hostState(game) {
-  const s = { role: 'host', phase: game.phase, pin: game.pin, title: game.quiz.title, playerCount: game.players.size };
+  const s = { role: 'host', phase: game.phase, pin: game.pin, title: game.quiz.title, playerCount: game.players.size, timeOverride: game.timeOverride };
   if (game.phase === 'lobby') {
     s.players = [...game.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected }));
     s.questionCount = game.quiz.questions.length;
@@ -205,9 +205,10 @@ function startQuestion(game) {
   game.current = new Map();
   const q = currentQ(game);
   game.qStartedAt = Date.now();
-  game.qEndsAt = game.qStartedAt + q.time * 1000;
+  game.qTime = game.timeOverride || q.time;
+  game.qEndsAt = game.qStartedAt + game.qTime * 1000;
   clearTimeout(game.timer);
-  game.timer = setTimeout(() => endQuestion(game), q.time * 1000 + 400);
+  game.timer = setTimeout(() => endQuestion(game), game.qTime * 1000 + 400);
   sendAll(game);
 }
 
@@ -291,7 +292,7 @@ io.on('connection', (socket) => {
     const game = {
       pin: newPin(), hostToken: token(), hostSocketId: socket.id, quiz,
       players: new Map(), phase: 'lobby', qIndex: -1, current: new Map(),
-      qStartedAt: 0, qEndsAt: 0, timer: null, createdAt: Date.now(),
+      qStartedAt: 0, qEndsAt: 0, qTime: 0, timeOverride: 0, timer: null, createdAt: Date.now(),
     };
     games.set(game.pin, game);
     socket.data = { role: 'host', pin: game.pin };
@@ -313,6 +314,14 @@ io.on('connection', (socket) => {
     if (!game) return reply(cb, { ok: false, error: 'Oyun bulunamadı.' });
     const error = advance(game);
     reply(cb, error ? { ok: false, error } : { ok: true });
+  });
+
+  // Tüm sorular için süre (0 = her sorunun kendi süresi); bir sonraki sorudan itibaren geçerli olur.
+  socket.on('host:settings', (data) => {
+    const game = hostGame();
+    if (!game) return;
+    const t = Number(data && data.timeOverride) || 0;
+    game.timeOverride = t ? Math.min(300, Math.max(5, Math.round(t))) : 0;
   });
 
   socket.on('host:kick', (data) => {
@@ -368,14 +377,14 @@ io.on('connection', (socket) => {
     if (!player || game.phase !== 'question' || game.current.has(player.id)) return reply(cb, { ok: false });
     const q = currentQ(game);
     const elapsed = Date.now() - game.qStartedAt;
-    if (elapsed > q.time * 1000 + 400) return reply(cb, { ok: false });
+    if (elapsed > game.qTime * 1000 + 400) return reply(cb, { ok: false });
     let answer = data && data.answer;
     if (q.type === 'short') {
       answer = str(answer, 100);
       if (!answer) return reply(cb, { ok: false });
     } else if (!Number.isInteger(answer) || answer < 0 || answer >= q.options.length) return reply(cb, { ok: false });
     const correct = isCorrect(q, answer);
-    const speed = Math.max(0, 1 - elapsed / (q.time * 1000));
+    const speed = Math.max(0, 1 - elapsed / (game.qTime * 1000));
     game.current.set(player.id, { answer, correct, points: correct ? Math.round(500 + 500 * speed) : 0 });
     reply(cb, { ok: true });
     sendPlayer(game, player);

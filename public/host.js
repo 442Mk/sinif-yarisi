@@ -410,7 +410,6 @@ function renderGame(s) {
     if (s.type === 'short') {
       answers = reveal
         ? h('div', { class: 'shortbox' },
-            h('div', { class: 'muted' }, 'Doğru cevap'), h('div', { class: 'ans' }, s.correctText),
             h('div', {}, `${s.correctCount} öğrenci doğru cevapladı`),
             s.wrongAnswers.length ? h('div', { class: 'muted', style: 'margin-top:.6rem;font-size:1.1rem' },
               'Sık verilen yanlış cevaplar: ' + s.wrongAnswers.map((w) => `${w.text} (${w.count})`).join(', ')) : null)
@@ -421,9 +420,11 @@ function renderGame(s) {
           h('span', { class: 'letter' }, LETTERS[i]), o,
           reveal ? h('span', { class: 'count' }, (i === s.correct ? '✓ ' : '') + s.distribution[i]) : null)));
     }
-    mount(gameBar(s), h('div', { class: 'stage' },
+    mount(gameBar(s), h('div', { class: 'stage fit' },
       h('div', { class: 'muted' }, `Soru ${s.index + 1} / ${s.total}`),
       h('div', { class: 'qhead' }, h('div', { class: 'qtext' }, s.text), reveal ? null : refs.clock),
+      reveal ? h('div', { class: 'answerbar' }, 'Doğru cevap: ',
+        h('b', {}, (s.type === 'short' ? '' : LETTERS[s.correct] + ') ') + s.correctText)) : null,
       s.imageUrl ? h('div', { class: 'qimg' }, h('img', { src: s.imageUrl, alt: '' })) : h('span', { class: 'spacer' }),
       answers,
       h('div', { class: 'footer' }, refs.count, h('span', { class: 'spacer' }),

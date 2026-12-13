@@ -109,7 +109,8 @@ async function showLibrary() {
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: async () => {
     try {
       const data = JSON.parse(await fileInput.files[0].text());
-      if (!data || !Array.isArray(data.questions)) throw new Error();
+      if (data && data.type === 'cocuk-ders') return alert('Bu bir çocuk dersi dosyası. Öğretmen sayfasına değil, /cocuk sayfasının altındaki "Ders dosyası yükle" bağlantısından yüklenir.');
+      if (!data || !Array.isArray(data.questions) || !data.questions.length || data.questions.some((q) => !q || typeof q !== 'object' || !q.text)) throw new Error();
       await store.put({ ...data, id: newId(), updated: Date.now() });
       showLibrary();
     } catch { alert('Dosya okunamadı: geçerli bir yarışma dosyası değil.'); }

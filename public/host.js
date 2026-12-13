@@ -403,6 +403,8 @@ function gameBar(s) {
     h('label', { class: 'ctl', title: 'Bir sonraki sorudan itibaren geçerli olur' }, 'Soru süresi',
       h('select', { value: String(s.timeOverride || 0), onchange: (e) => socket.emit('host:settings', { timeOverride: Number(e.target.value) }) },
         opt(0, 'Sorudaki'), [10, 15, 20, 30, 45, 60, 90].map((v) => opt(v, v + ' sn')))),
+    h('label', { class: 'ctl', title: 'Kapalıyken sıralama ekranı atlanır ve öğrenciler sıralarını görmez' },
+      h('input', { type: 'checkbox', checked: s.showRank, onchange: (e) => socket.emit('host:settings', { showRank: e.target.checked }) }), 'Sıralamayı göster'),
     h('span', { class: 'muted' }, s.phase === 'lobby' ? '' : `Kod: ${s.pin} · ${s.playerCount} öğrenci`),
     h('button', { class: 'danger small', onclick: endGame }, 'Oyunu bitir'));
 }
@@ -444,11 +446,13 @@ function renderGameView(s, fresh) {
 
   if (s.phase === 'question' || s.phase === 'reveal') {
     const reveal = s.phase === 'reveal';
-    if (!fresh) { // yalnızca cevap sayacı değişti
+    const nextLabel = () => (!reveal ? 'Süreyi bitir' : s.isLast ? 'Sonuçları göster' : s.showRank ? 'Sıralama' : 'Sonraki soru');
+    if (!fresh) { // yalnızca cevap sayacı ya da ayar değişti
       refs.count.textContent = `${s.answerCount} / ${s.playerCount} cevap`;
+      refs.next.textContent = nextLabel();
       return;
     }
-    refs = { count: h('span', { class: 'info' }, `${s.answerCount} / ${s.playerCount} cevap`), clock: h('div', { class: 'clock' }), autoLabel: h('span', { class: 'muted' }) };
+    refs = { next: h('button', { class: reveal ? 'primary' : '', onclick: next }, nextLabel()), count: h('span', { class: 'info' }, `${s.answerCount} / ${s.playerCount} cevap`), clock: h('div', { class: 'clock' }), autoLabel: h('span', { class: 'muted' }) };
     let answers;
     if (s.type === 'short') {
       answers = reveal
@@ -470,8 +474,7 @@ function renderGameView(s, fresh) {
         h('b', {}, (s.type === 'short' ? '' : LETTERS[s.correct] + ') ') + s.correctText)) : null,
       s.imageUrl ? h('div', { class: 'qimg' }, h('img', { src: s.imageUrl, alt: '' })) : h('span', { class: 'spacer' }),
       answers,
-      h('div', { class: 'footer' }, refs.count, h('span', { class: 'spacer' }), refs.autoLabel,
-        h('button', { class: reveal ? 'primary' : '', onclick: next }, reveal ? (s.isLast ? 'Sonuçları göster' : 'Sıralama') : 'Süreyi bitir'))));
+      h('div', { class: 'footer' }, refs.count, h('span', { class: 'spacer' }), refs.autoLabel, refs.next)));
     if (!reveal) runTimer(s.remainingMs, s.timeLimit, (sec) => { refs.clock.textContent = sec; });
     return;
   }
@@ -480,9 +483,10 @@ function renderGameView(s, fresh) {
     refs = { autoLabel: h('span', { class: 'muted' }) };
     return mount(gameBar(s), h('div', { class: 'stage' },
       h('h1', { style: 'text-align:center' }, 'Sıralama'),
-      h('div', { class: 'board' }, s.top.map((p, i) => h('div', { class: 'line' },
+      s.showRank ? h('div', { class: 'board' }, s.top.map((p, i) => h('div', { class: 'line' },
         h('span', { class: 'rank' }, i + 1), p.name,
-        h('span', { class: 'score' }, p.score, p.gained ? h('span', { class: 'gain' }, ` +${p.gained}`) : null)))),
+        h('span', { class: 'score' }, p.score, p.gained ? h('span', { class: 'gain' }, ` +${p.gained}`) : null))))
+        : h('div', { class: 'center muted' }, 'Sıralama gizli'),
       h('span', { class: 'spacer' }),
       h('div', { class: 'footer' }, h('span', { class: 'info muted' }, `${s.index + 1} / ${s.total} soru tamamlandı`), h('span', { class: 'spacer' }), refs.autoLabel,
         h('button', { class: 'primary', onclick: next }, 'Sonraki soru'))));
@@ -495,13 +499,26 @@ function renderGameView(s, fresh) {
         ...s.ranking.map((p, i) => [i + 1, p.name, p.score, p.correctCount, ...p.points])];
       download(safeName(s.title) + '-sonuclar.csv', '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n'), 'text/csv');
     };
+    const setRank = (v) => socket.emit('host:settings', { showRank: v });
+    // Kürsü: ortada 1., solda 2., sağda 3.
+    const step = (i) => s.ranking[i] && h('div', { class: 'step p' + (i + 1) },
+      h('div', { class: 'pname' }, s.ranking[i].name),
+      h('div', { class: 'pscore' }, s.ranking[i].score + ' puan'),
+      h('div', { class: 'block' }, i + 1));
+    const body = s.showRank
+      ? [h('div', { class: 'podium' }, step(1), step(0), step(2)),
+         h('div', { class: 'board plain' }, s.ranking.slice(3).map((p, i) => h('div', { class: 'line' },
+           h('span', { class: 'rank' }, i + 4), p.name,
+           h('span', { class: 'score' }, p.score, h('span', { class: 'gain' }, ` · ${p.correctCount}/${s.questions.length} doğru`)))))]
+      : [h('div', { class: 'center' }, h('div', { class: 'big' }, 'Yarışma bitti'),
+           h('div', { class: 'muted' }, 'Sıralama gizli'),
+           h('button', { class: 'primary', onclick: () => setRank(true) }, 'Kürsüyü ve sıralamayı göster'))];
     return mount(topbar(), h('div', { class: 'stage' },
       h('h1', { style: 'text-align:center' }, 'Sonuçlar – ' + s.title),
-      h('div', { class: 'board' }, s.ranking.map((p, i) => h('div', { class: 'line' },
-        h('span', { class: 'rank' }, i + 1), p.name,
-        h('span', { class: 'score' }, p.score, h('span', { class: 'gain' }, ` · ${p.correctCount}/${s.questions.length} doğru`))))),
+      body,
       h('span', { class: 'spacer' }),
       h('div', { class: 'footer' }, h('span', { class: 'spacer' }),
+        s.showRank ? h('button', { onclick: () => setRank(false) }, 'Sıralamayı gizle') : null,
         h('button', { onclick: csv }, 'Sonuçları indir (Excel/CSV)'),
         h('button', { class: 'primary', onclick: () => { socket.emit('host:end'); leaveGame(); } }, 'Kapat'))));
   }

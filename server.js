@@ -128,7 +128,7 @@ function correctText(q) {
 }
 
 function hostState(game) {
-  const s = { role: 'host', phase: game.phase, pin: game.pin, title: game.quiz.title, playerCount: game.players.size, timeOverride: game.timeOverride };
+  const s = { role: 'host', phase: game.phase, pin: game.pin, title: game.quiz.title, playerCount: game.players.size, timeOverride: game.timeOverride, showRank: game.showRank };
   if (game.phase === 'lobby') {
     s.players = [...game.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected }));
     s.questionCount = game.quiz.questions.length;
@@ -175,9 +175,11 @@ function playerState(game, player) {
   if (game.phase === 'question') {
     Object.assign(s, publicQuestion(game), { answered: game.current.has(player.id) });
   } else if (game.phase === 'reveal' || game.phase === 'leaderboard' || game.phase === 'final') {
-    const r = ranking(game);
-    s.rank = r.indexOf(player) + 1;
-    s.playerCount = r.length;
+    if (game.showRank) { // sıralama gizliyken öğrenciye sırası gönderilmez
+      const r = ranking(game);
+      s.rank = r.indexOf(player) + 1;
+      s.playerCount = r.length;
+    }
     if (game.phase !== 'final') {
       const h = player.history[game.qIndex];
       s.answered = !!h && h.answer !== null;
@@ -238,7 +240,12 @@ function advance(game) {
   } else if (game.phase === 'question') {
     endQuestion(game);
   } else if (game.phase === 'reveal') {
-    game.phase = last ? 'final' : 'leaderboard';
+    if (last) game.phase = 'final';
+    else if (game.showRank) game.phase = 'leaderboard';
+    else { // sıralama gizli: sıralama ekranı atlanır
+      game.qIndex++;
+      return startQuestion(game), null;
+    }
     sendAll(game);
   } else if (game.phase === 'leaderboard') {
     game.qIndex++;
@@ -292,7 +299,7 @@ io.on('connection', (socket) => {
     const game = {
       pin: newPin(), hostToken: token(), hostSocketId: socket.id, quiz,
       players: new Map(), phase: 'lobby', qIndex: -1, current: new Map(),
-      qStartedAt: 0, qEndsAt: 0, qTime: 0, timeOverride: 0, timer: null, createdAt: Date.now(),
+      qStartedAt: 0, qEndsAt: 0, qTime: 0, timeOverride: 0, showRank: true, timer: null, createdAt: Date.now(),
     };
     games.set(game.pin, game);
     socket.data = { role: 'host', pin: game.pin };
@@ -316,12 +323,19 @@ io.on('connection', (socket) => {
     reply(cb, error ? { ok: false, error } : { ok: true });
   });
 
-  // Tüm sorular için süre (0 = her sorunun kendi süresi); bir sonraki sorudan itibaren geçerli olur.
+  // Oyun ayarları: tüm sorular için süre (0 = sorunun kendi süresi, sonraki sorudan itibaren) ve sıralamanın görünürlüğü.
   socket.on('host:settings', (data) => {
     const game = hostGame();
     if (!game) return;
-    const t = Number(data && data.timeOverride) || 0;
-    game.timeOverride = t ? Math.min(300, Math.max(5, Math.round(t))) : 0;
+    if (!data || typeof data !== 'object') return;
+    if ('timeOverride' in data) {
+      const t = Number(data.timeOverride) || 0;
+      game.timeOverride = t ? Math.min(300, Math.max(5, Math.round(t))) : 0;
+    }
+    if ('showRank' in data) { // sıralamayı öğrencilere göster / gizle
+      game.showRank = !!data.showRank;
+      sendAll(game);
+    }
   });
 
   socket.on('host:kick', (data) => {

@@ -86,14 +86,15 @@ function render(s) {
     return mount(bar(s), h('div', { class: 'center ' + (s.correct ? 'result-good' : 'result-bad') },
       h('div', { class: 'big' }, title),
       s.correct ? h('div', { class: 'big' }, '+' + s.points) : h('div', {}, 'Doğru cevap: ', h('b', {}, s.correctText)),
-      h('div', {}, `Sıralaman: ${s.rank} / ${s.playerCount}`)));
+      s.rank ? h('div', {}, `Sıralaman: ${s.rank} / ${s.playerCount}`) : null));
   }
 
   if (s.phase === 'final') {
     return mount(bar(s), h('div', { class: 'center' },
       h('div', { class: 'muted' }, 'Yarışma bitti'),
-      h('div', { class: 'big' }, `${s.rank}. oldun`),
-      h('div', {}, `${s.playerCount} kişi arasında, ${s.score} puan`),
+      s.rank && s.rank <= 3 ? h('div', { class: 'medal' }, ['🥇', '🥈', '🥉'][s.rank - 1]) : null,
+      s.rank ? h('div', { class: 'big' }, s.rank <= 3 ? `Kürsüdesin: ${s.rank}. oldun!` : `${s.rank}. oldun`) : null,
+      h('div', {}, s.rank ? `${s.playerCount} kişi arasında, ${s.score} puan` : `${s.score} puan`),
       h('button', { onclick: () => { forget(); showJoin(); } }, 'Yeni oyuna katıl')));
   }
 }

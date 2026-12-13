@@ -138,3 +138,18 @@ span.letter.opt-2 { background: var(--c); } span.letter.opt-3 { background: var(
 .ctl { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-size: .9rem; color: var(--text); white-space: nowrap; }
 .ctl select { width: auto; padding: .25em .5em; border-radius: 8px; }
 .ctl input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+
+/* kürsü */
+.podium { display: flex; justify-content: center; align-items: flex-end; gap: 1rem; width: 100%; max-width: 760px; margin: 0 auto; }
+.podium .step { flex: 1 1 0; min-width: 0; text-align: center; animation: rise .7s ease-out both; }
+.podium .pname { font-size: clamp(1.1rem, 2.4vw, 2rem); font-weight: 800; overflow-wrap: anywhere; }
+.podium .pscore { opacity: .8; margin-bottom: .4rem; }
+.podium .block { border-radius: 14px 14px 0 0; font-size: 3rem; font-weight: 800; color: #1a1a1a; display: flex; align-items: flex-start; justify-content: center; padding-top: .4rem; }
+.podium .p1 .block { height: 190px; background: #f5c542; }
+.podium .p2 .block { height: 135px; background: #c9d1dc; }
+.podium .p3 .block { height: 95px; background: #d68f55; }
+.podium .p3 { animation-delay: .2s; } .podium .p2 { animation-delay: .9s; } .podium .p1 { animation-delay: 1.6s; }
+@keyframes rise { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .podium .step { animation: none; } }
+.board.plain .line:first-child { background: var(--panel); color: inherit; }
+.medal { font-size: 5rem; line-height: 1; }

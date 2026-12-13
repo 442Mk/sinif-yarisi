@@ -13,6 +13,27 @@ const TOPICS = [
 ];
 const ROUNDS = 8;
 
+// ---------- veli tarafından yüklenen ders dosyaları (bu cihazda saklanır) ----------
+const LKEY = 'cocukDersler';
+let lessons = [];
+try { lessons = JSON.parse(localStorage.getItem(LKEY) || '[]'); } catch {}
+const saveLessons = () => localStorage.setItem(LKEY, JSON.stringify(lessons));
+function parseLesson(raw) {
+  if (!raw || raw.type !== 'cocuk-ders' || !Array.isArray(raw.items) || !Array.isArray(raw.questions)) return null;
+  const items = [];
+  for (const it of raw.items.slice(0, 30)) {
+    const word = typeof it.word === 'string' ? it.word.trim().slice(0, 30) : '';
+    if (!word) return null;
+    if (typeof it.color === 'string' && /^#[0-9a-f]{6}$/i.test(it.color)) items.push({ word, color: it.color });
+    else if (Number.isInteger(it.num) && it.num >= 1 && it.num <= 20) items.push({ word, num: it.num });
+    else if (typeof it.pic === 'string' && it.pic && it.pic.length <= 12) items.push({ word, pic: it.pic });
+    else return null;
+  }
+  const questions = raw.questions.slice(0, 30).filter((w) => items.some((i) => i.word === w));
+  if (items.length < 2 || !questions.length) return null;
+  return { name: String(raw.title || 'Ders').slice(0, 30), icon: typeof raw.icon === 'string' && raw.icon.length <= 12 ? raw.icon : '📘', items, questions, lesson: true };
+}
+
 // ---------- ses ----------
 const synth = window.speechSynthesis;
 let voice = null;
@@ -65,9 +86,36 @@ function showHome() {
   mount(
     h('div', { class: 'bar' }, h('div', { class: 'stars' }, '🌈 English 🌈')),
     synth ? null : h('div', { class: 'note' }, 'Bu tarayıcı sesli okumayı desteklemiyor. Chrome ya da Safari ile açın.'),
-    h('div', { class: 'grid' }, TOPICS.map((t) => h('button', { class: 'card', 'data-topic': t.name, onclick: () => { say(t.name); showExplore(t); } },
+    h('div', { class: 'grid' }, [...lessons.map(parseLesson).filter(Boolean), ...TOPICS].map((t) => h('button', { class: 'card' + (t.lesson ? ' lesson' : ''), 'data-topic': t.name, onclick: () => { if (!t.lesson) say(t.name); showExplore(t); } },
       h('div', { class: 'pic' }, t.icon), h('div', { class: 'word' }, t.name)))),
-    h('div', { class: 'parent' }, 'Veliye not: cihazın sesi açık olmalı. Resme dokununca İngilizcesi okunur; ▶️ ile dinle-bul oyunu başlar.'));
+    h('div', { class: 'parent' }, 'Veliye not: cihazın sesi açık olmalı. Resme dokununca İngilizcesi okunur; ▶️ ile dinle-bul oyunu başlar.',
+      h('div', { class: 'ptools' },
+        h('label', { class: 'plink' }, 'Ders dosyası yükle',
+          h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => loadLesson(e.target.files[0]) })),
+        lessons.length ? h('button', { class: 'plink', onclick: removeLesson }, 'Ders sil') : null)));
+}
+
+function loadLesson(file) {
+  if (!file) return;
+  file.text().then((text) => {
+    let raw = null;
+    try { raw = JSON.parse(text); } catch {}
+    const ok = parseLesson(raw);
+    if (!ok) return alert('Bu dosya bir çocuk dersi dosyası değil.');
+    lessons = lessons.filter((l) => l.title !== raw.title); // aynı adlı ders yenisiyle değişir
+    lessons.unshift(raw);
+    lessons = lessons.slice(0, 30);
+    saveLessons();
+    showHome();
+  });
+}
+function removeLesson() {
+  const list = lessons.map((l, i) => `${i + 1}) ${l.title}`).join('\n');
+  const n = Number(prompt('Silinecek dersin numarasını yazın:\n' + list));
+  if (!Number.isInteger(n) || n < 1 || n > lessons.length) return;
+  lessons.splice(n - 1, 1);
+  saveLessons();
+  showHome();
 }
 
 // Serbest keşif: resme dokun, İngilizcesini dinle.
@@ -88,12 +136,15 @@ function showExplore(topic) {
 
 // Dinle ve dokun: söylenen kelimenin resmini bul.
 function startGame(topic) {
-  const targets = shuffle(topic.items).slice(0, ROUNDS);
+  // Ders dosyasında sorular verilen sırayla (bilinçli tekrarlarla), hazır konularda rastgele gelir.
+  const targets = topic.questions
+    ? topic.questions.map((w) => topic.items.find((i) => i.word === w))
+    : shuffle(topic.items).slice(0, ROUNDS);
   let round = 0;
   const next = () => {
-    if (round >= targets.length) return showParty(topic);
+    if (round >= targets.length) return showParty(topic, targets.length);
     const target = targets[round];
-    const count = round < 4 ? 3 : 4; // ilk turlar 3 seçenek, sonra 4
+    const count = Math.min(topic.items.length, round < 4 ? 3 : 4); // ilk turlar 3 seçenek, sonra 4
     const choices = shuffle([target, ...shuffle(topic.items.filter((i) => i !== target)).slice(0, count - 1)]);
     let done = false;
     const listen = h('button', { class: 'listen', 'aria-label': 'Tekrar dinle', onclick: () => speakTarget() }, '🔊');
@@ -123,12 +174,12 @@ function startGame(topic) {
   next();
 }
 
-function showParty(topic) {
+function showParty(topic, total) {
   yay();
   later(() => say('Great job!'), 500);
   mount(h('div', { class: 'center' },
     h('div', { class: 'party' }, '🎉'),
-    h('div', { class: 'stars' }, '⭐'.repeat(ROUNDS)),
+    h('div', { class: 'stars' }, '⭐'.repeat(total)),
     h('div', { class: 'row' },
       h('button', { class: 'round', 'aria-label': 'Tekrar oyna', onclick: () => startGame(topic) }, '🔁'),
       homeBtn())));

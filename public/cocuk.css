@@ -32,3 +32,6 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
 @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.card.lesson { background: #e4f0ff; box-shadow: 0 6px 0 #a9c6ee; }
+.ptools { margin-top: 6px; display: flex; gap: 18px; justify-content: center; }
+.plink { background: none; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 6px; }

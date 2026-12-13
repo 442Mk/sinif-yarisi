@@ -18,6 +18,63 @@ const LKEY = 'cocukDersler';
 let lessons = [];
 try { lessons = JSON.parse(localStorage.getItem(LKEY) || '[]'); } catch {}
 const saveLessons = () => localStorage.setItem(LKEY, JSON.stringify(lessons));
+
+// Dersleri QR koda sığacak kısa bir metne çevirir: başlık~simge~kelime=resim,...~soru sıraları
+const b64 = {
+  enc: (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))),
+};
+const clean = (v) => String(v).replace(/[~,=\n]/g, ' ');
+function packLesson(raw) {
+  const l = parseLesson(raw);
+  if (!l) return null;
+  const items = l.items.map((i) => clean(i.word) + '=' + (i.color || i.num || clean(i.pic))).join(',');
+  const qs = l.questions.map((w) => l.items.findIndex((i) => i.word === w).toString(36)).join('');
+  return [clean(l.name), clean(l.icon), items, qs].join('~');
+}
+function unpackLesson(line) {
+  const [title, icon, items, qs] = line.split('~');
+  const list = (items || '').split(',').map((p) => {
+    const [word, v] = p.split('=');
+    if (/^#[0-9a-f]{6}$/i.test(v)) return { word, color: v };
+    if (/^\d+$/.test(v)) return { word, num: Number(v) };
+    return { word, pic: v };
+  });
+  const raw = { type: 'cocuk-ders', title, icon, items: list, questions: [...(qs || '')].map((c) => (list[parseInt(c, 36)] || {}).word) };
+  return parseLesson(raw) ? raw : null;
+}
+// QR ile açıldıysa (adres sonunda #d=...), içindeki dersleri bu cihaza kaydeder.
+(function importFromLink() {
+  const m = /^#d=(.+)$/.exec(location.hash);
+  if (!m) return;
+  try {
+    const incoming = b64.dec(m[1]).split('\n').map(unpackLesson).filter(Boolean);
+    const titles = new Set(incoming.map((l) => l.title));
+    lessons = [...incoming, ...lessons.filter((l) => !titles.has(l.title))].slice(0, 30);
+    saveLessons();
+  } catch {}
+  history.replaceState(null, '', location.pathname);
+})();
+function shareUrl() {
+  const base = location.origin + location.pathname;
+  let lines = [];
+  for (const l of lessons) { // en yeni dersler önce; QR okunaklı kalsın diye uzunluk sınırlı
+    const line = packLesson(l);
+    if (!line) continue;
+    if (b64.enc([...lines, line].join('\n')).length > 900) break;
+    lines.push(line);
+  }
+  return { url: lines.length ? base + '#d=' + b64.enc(lines.join('\n')) : base, count: lines.length };
+}
+function showQr() {
+  const { url, count } = shareUrl();
+  mount(h('div', { class: 'center' },
+    h('img', { class: 'qr', src: '/qr?text=' + encodeURIComponent(url), alt: 'QR kod' }),
+    h('div', { class: 'qrnote' }, 'Telefon ya da tabletin kamerasıyla okutun.',
+      h('br'), count ? `Bu cihazdaki ${count} ders de birlikte yüklenir.` : 'Hazır konular açılır.',
+      count < lessons.length ? h('div', {}, `(En yeni ${count} ders sığdı; eskileri dosyayla yükleyin.)`) : null),
+    h('button', { class: 'round', 'aria-label': 'Kapat', onclick: showHome }, '🏠')));
+}
 function parseLesson(raw) {
   if (!raw || raw.type !== 'cocuk-ders' || !Array.isArray(raw.items) || !Array.isArray(raw.questions)) return null;
   const items = [];
@@ -92,6 +149,7 @@ function showHome() {
       h('div', { class: 'ptools' },
         h('label', { class: 'plink' }, 'Ders dosyası yükle',
           h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => loadLesson(e.target.files[0]) })),
+        h('button', { class: 'plink', onclick: showQr }, 'QR kod'),
         lessons.length ? h('button', { class: 'plink', onclick: removeLesson }, 'Ders sil') : null)));
 }
 

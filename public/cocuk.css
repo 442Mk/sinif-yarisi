@@ -35,3 +35,5 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .card.lesson { background: #e4f0ff; box-shadow: 0 6px 0 #a9c6ee; }
 .ptools { margin-top: 6px; display: flex; gap: 18px; justify-content: center; }
 .plink { background: none; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 6px; }
+.qr { width: min(80vw, 420px); background: #fff; padding: 14px; border-radius: 20px; }
+.qrnote { font-size: 16px; line-height: 1.5; }

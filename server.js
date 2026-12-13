@@ -17,7 +17,7 @@ const IMAGE_RE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 app.get('/qr', async (req, res) => {
-  const text = String(req.query.text || '').slice(0, 300);
+  const text = String(req.query.text || '').slice(0, 1500);
   if (!text) return res.status(400).end();
   try {
     const svg = await QRCode.toString(text, { type: 'svg', margin: 1 });
